@@ -148,7 +148,7 @@ def main():
     model.eval()
 
     if opt.base_dir:
-        all_bm = ['docunet_paper_subset', 'docunet_130', 'dir300', 'docreal']
+        all_bm = ['docunet_130', 'dir300', 'docreal']
         if not opt.benchmarks or 'all' in opt.benchmarks:
             target_bms = all_bm
         else:
