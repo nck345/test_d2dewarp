@@ -14,6 +14,7 @@ import torch.nn.functional as F
 from PIL import Image
 from torch import nn
 
+from model_utils.utils_model import find_pt
 from networks.d2dewarp_model import D2DewarpModel
 
 device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
@@ -30,7 +31,7 @@ def gradient(image):
 def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument('--input_size', type=int, default=448, help='image size')
-    parser.add_argument('--model_path', default='./model_weight.pt', help='model path')
+    parser.add_argument('--model_path', default='./d2dewarp.pt', help='model path')
     parser.add_argument('--img_path', default='./distorted/', help='image path or folder')
     parser.add_argument('--save_path', default='./rectified/', help='save path')
     parser.add_argument('--hv_out_chans', type=int, default=1, help='h line and v line output channels')
@@ -104,10 +105,11 @@ def main():
         d_model=args.d_model
     ).to(device)
 
+    p_mod=find_pt(args.model_path)
     try:
-        checkpoint = torch.load(args.model_path, map_location=device, weights_only=False)
+        checkpoint = torch.load(p_mod, map_location=device, weights_only=False)
     except TypeError:
-        checkpoint = torch.load(args.model_path, map_location=device)
+        checkpoint = torch.load(p_mod, map_location=device)
     state_dict = checkpoint['state_dict'] if isinstance(checkpoint, dict) and 'state_dict' in checkpoint else checkpoint
     model_dict = recti_model.state_dict()
     new_state_dict = {}

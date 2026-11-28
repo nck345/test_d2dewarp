@@ -11,6 +11,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from model_utils.utils_model import find_pt
 from networks.d2dewarp_model import D2DewarpModel
 
 warnings.filterwarnings('ignore')
@@ -27,6 +28,9 @@ def gradient(image):
     return grad
 
 def load_checkpoint(model, model_path, dev):
+    cur=find_pt(model_path)
+    if(cur!=model_path): print(f"Checkpoint not found at {model_path}, falling back to {cur}")
+    model_path=cur
     if not os.path.exists(model_path):
         raise FileNotFoundError(f"Checkpoint not found at: {model_path}")
 
@@ -120,7 +124,7 @@ def main():
     parser = argparse.ArgumentParser(description="D2Dewarp Inference & Benchmark Evaluation")
     parser.add_argument('--distorted_path', '--img_path', default='./distorted/', help='Path to distorted images')
     parser.add_argument('--gsave_path', '--save_path', default='./rectified/', help='Path to save dewarped images')
-    parser.add_argument('--model_path', default='./model_pretrained/d2dewarp.pth', help='Path to pretrained weights (.pt or .pth)')
+    parser.add_argument('--model_path', default='./model_pretrained/d2dewarp.pt', help='Path to pretrained weights (.pt or .pth)')
     parser.add_argument('--base_dir', default=None, help='Base directory of Document_Dewarp_Benchmark')
     parser.add_argument('--benchmarks', nargs='+', default=None, help='List of benchmarks or all')
     parser.add_argument('--resume', action='store_true', default=False, help='Skip already dewarped valid files')

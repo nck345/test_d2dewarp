@@ -1,6 +1,16 @@
+import os
 import torch
 from torch import nn
 import math
+
+def find_pt(p):
+    Names=('d2dewarp.pt','d2dewarp.pth','model_weight.pt')
+    if(os.path.exists(p) or os.path.basename(p) not in Names): return p
+    d=os.path.dirname(p) or '.'
+    for n in Names:
+        c=os.path.join(d,n)
+        if(os.path.exists(c)): return c
+    return p
 
 
 class Conv_BN_ReLU(nn.Module):
