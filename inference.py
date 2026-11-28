@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image
 from tqdm import tqdm
 import torch
-from model_utils.pipeline_ops import bld_ste,cfg_nm,find_seg,fix_lit,load_seg,mk_edg,mk_inp,norm_stg,prs_cfgs,run_net,wrp_img
+from model_utils.pipeline_ops import bld_ste,cfg_nm,fix_lit,mk_edg,mk_inp,norm_stg,prs_cfgs,run_net,wrp_img
 from model_utils.utils_model import find_pt
 from networks.d2dewarp_model import D2DewarpModel
 
@@ -19,7 +19,7 @@ warnings.filterwarnings('ignore')
 Dev=torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
 
 def gradient(image):
-	return mk_edg(image,use_aa=False,use_ec=False)
+	return mk_edg(image,use_aa=False)
 
 def load_ckpt(mod,mod_pth,dev):
 	cur=find_pt(mod_pth)
@@ -100,7 +100,7 @@ def rslv_cfgs(opt):
 	nm=opt.model_tag if opt.model_tag else 'D2Dewarp'
 	return [(nm,(),())]
 
-def proc_suite(mod,seg_net,in_dir,Out_dirs,Cfgs,bm_nm='',resume=False,in_sz=448,use_ssd=True):
+def proc_suite(mod,in_dir,Out_dirs,Cfgs,bm_nm='',resume=False,in_sz=448,use_ssd=True):
 	Img_lst=sorted([f for f in os.listdir(in_dir) if f.lower().endswith(('.png','.jpg','.jpeg','.bmp'))])
 	if(not Img_lst):
 		print(f"No images found in {in_dir}")
@@ -133,7 +133,7 @@ def proc_suite(mod,seg_net,in_dir,Out_dirs,Cfgs,bm_nm='',resume=False,in_sz=448,
 			Wrp_map={}
 			for idx,out_f in Need_idx:
 				_,Pre_t,Pst_t=Cfgs[idx]
-				eff_k,in_448,ed_448=mk_inp(img,in_sz,Pre_t,Cache_map,seg_net,Dev)
+				eff_k,in_448,ed_448=mk_inp(img,in_sz,Pre_t,Cache_map)
 				if(eff_k not in Bm_map):
 					_,_,pred_bm=run_net(mod,in_448,ed_448,Dev)
 					Bm_map[eff_k]=pred_bm
@@ -153,21 +153,20 @@ def proc_suite(mod,seg_net,in_dir,Out_dirs,Cfgs,bm_nm='',resume=False,in_sz=448,
 	fps=len(Img_lst)/max(el,1e-5)
 	print(f"✅ Hoàn tất [{tag}] ({len(Cfgs)} cấu hình): {len(Img_lst)} ảnh (bỏ qua: {skp_cnt}, ghi mới: {n_done} ảnh-cấu hình) trong {el:.1f}s ({fps:.1f} img/s)\n")
 
-def process_folder(model,input_dir,output_dir,benchmark_name='',resume=False,input_size=448,stages=(),seg_net=None):
+def process_folder(model,input_dir,output_dir,benchmark_name='',resume=False,input_size=448,stages=()):
 	Cfgs=[(cfg_nm(stages,(),'d2dewarp') if stages else 'D2Dewarp',)+norm_stg(stages)]
-	proc_suite(model,seg_net,input_dir,[output_dir],Cfgs,bm_nm=benchmark_name,resume=resume,in_sz=input_size,use_ssd=False)
+	proc_suite(model,input_dir,[output_dir],Cfgs,bm_nm=benchmark_name,resume=resume,in_sz=input_size,use_ssd=False)
 
 def main():
 	ps=argparse.ArgumentParser(description="D2Dewarp Inference & Benchmark Evaluation")
 	ps.add_argument('--distorted_path','--img_path',default='./distorted/',help='Path to distorted images')
 	ps.add_argument('--gsave_path','--save_path',default='./rectified/',help='Path to save dewarped images')
 	ps.add_argument('--model_path',default='./model_pretrained/d2dewarp.pt',help='Path to pretrained weights (.pt or .pth)')
-	ps.add_argument('--seg_path',default='',help='Path to U2NETP seg.pth weights for seg stage')
 	ps.add_argument('--base_dir',default=None,help='Base directory of Document_Dewarp_Benchmark')
 	ps.add_argument('--benchmarks',nargs='+',default=None,help='List of benchmarks or all')
-	ps.add_argument('--ablation',action='store_true',default=False,help='Run full cumulative pre/post ablation suite')
-	ps.add_argument('--configs',nargs='+',default=None,help='List of config names e.g. d2dewarp+aa d2dewarp+aa+seg')
-	ps.add_argument('--stages',nargs='+',default=None,help='Stage names for a single run e.g. aa seg ec bdr bic lit')
+	ps.add_argument('--ablation',action='store_true',default=False,help='Run cumulative pre/post ablation suite (aa, gs, bic, lit)')
+	ps.add_argument('--configs',nargs='+',default=None,help='List of config names e.g. d2dewarp+aa d2dewarp+aa+gs')
+	ps.add_argument('--stages',nargs='+',default=None,help='Stage names for a single run e.g. aa gs bic lit')
 	ps.add_argument('--model_tag',default='',help='Custom prediction folder name when using --stages')
 	ps.add_argument('--no_ssd_cache',action='store_true',default=False,help='Disable local SSD input caching')
 	ps.add_argument('--resume',action='store_true',default=False,help='Skip already dewarped valid files')
@@ -177,16 +176,10 @@ def main():
 	ps.add_argument('--hv_out_chans',type=int,default=1,help='HV channels (default: 1)')
 	opt=ps.parse_args()
 	Cfgs=rslv_cfgs(opt)
-	need_seg=any('seg' in pre for _,pre,_ in Cfgs)
 	print(f"Thiết bị: {Dev} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'})")
 	mod=D2DewarpModel(img_size=opt.input_size,in_chans=opt.in_chans,hv_out_chans=opt.hv_out_chans,d_model=opt.d_model).to(Dev)
 	load_ckpt(mod,opt.model_path,Dev)
 	mod.eval()
-	seg_net=None
-	if(need_seg):
-		sp=find_seg(opt.seg_path,opt.model_path,opt.base_dir)
-		if(not sp): raise FileNotFoundError("Stage 'seg' requires seg.pth, not found via --seg_path, --model_path dir, or --base_dir/model_pretrained/seg.pth")
-		seg_net=load_seg(sp,Dev)
 	print(f"Cấu hình chạy ({len(Cfgs)}): {[c[0] for c in Cfgs]}")
 	if(opt.base_dir):
 		All_bm=['docunet_130','dir300','docreal']
@@ -196,11 +189,11 @@ def main():
 			in_d=os.path.join(opt.base_dir,'benchmarks',bm,'crop')
 			if(not os.path.exists(in_d)): in_d=os.path.join(opt.base_dir,'data_benchmark','crop','crop')
 			Out_ds=[os.path.join(opt.base_dir,'predictions',c_nm,bm) for c_nm,_,_ in Cfgs]
-			proc_suite(mod,seg_net,in_d,Out_ds,Cfgs,bm_nm=bm,resume=opt.resume,in_sz=opt.input_size,use_ssd=not opt.no_ssd_cache)
+			proc_suite(mod,in_d,Out_ds,Cfgs,bm_nm=bm,resume=opt.resume,in_sz=opt.input_size,use_ssd=not opt.no_ssd_cache)
 	else:
 		if(len(Cfgs)==1): Out_ds=[opt.gsave_path]
 		else: Out_ds=[os.path.join(opt.gsave_path,c_nm) for c_nm,_,_ in Cfgs]
-		proc_suite(mod,seg_net,opt.distorted_path,Out_ds,Cfgs,resume=opt.resume,in_sz=opt.input_size,use_ssd=False)
+		proc_suite(mod,opt.distorted_path,Out_ds,Cfgs,resume=opt.resume,in_sz=opt.input_size,use_ssd=False)
 
 if __name__=='__main__':
 	main()
