@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image
 from tqdm import tqdm
 import torch
-from model_utils.pipeline_ops import bld_ste,cfg_nm,fix_lit,mk_edg,mk_inp,norm_stg,prs_cfgs,run_net,wrp_img
+from model_utils.pipeline_ops import Pap_ids,bld_ste,cfg_nm,doc_id,fix_lit,mk_edg,mk_inp,norm_stg,prs_cfgs,run_net,wrp_img
 from model_utils.utils_model import find_pt
 from networks.d2dewarp_model import D2DewarpModel
 
@@ -48,12 +48,12 @@ def load_ckpt(mod,mod_pth,dev):
 	mod.load_state_dict(Mod_sd)
 	return mod
 
-def sync_ssd(in_dir,bm_nm):
+def sync_ssd(in_dir,bm_nm,Img_lst=None):
 	if('/content/drive' not in in_dir or not os.path.exists('/content')): return in_dir
 	dst_dir=os.path.join('/content/benchmark_cache',f'crop_{bm_nm}')
 	try:
 		os.makedirs(dst_dir,exist_ok=True)
-		Imgs=[f for f in sorted(os.listdir(in_dir)) if f.lower().endswith(('.png','.jpg','.jpeg','.bmp'))]
+		Imgs=Img_lst if Img_lst is not None else [f for f in sorted(os.listdir(in_dir)) if f.lower().endswith(('.png','.jpg','.jpeg','.bmp'))]
 		for f in Imgs:
 			sp=os.path.join(in_dir,f)
 			dp=os.path.join(dst_dir,f)
@@ -102,12 +102,13 @@ def rslv_cfgs(opt):
 
 def proc_suite(mod,in_dir,Out_dirs,Cfgs,bm_nm='',resume=False,in_sz=448,use_ssd=True):
 	Img_lst=sorted([f for f in os.listdir(in_dir) if f.lower().endswith(('.png','.jpg','.jpeg','.bmp'))])
+	if(bm_nm=='docunet_paper_subset'): Img_lst=[f for f in Img_lst if doc_id(f) in Pap_ids]
 	if(not Img_lst):
 		print(f"No images found in {in_dir}")
 		return
 	for d in Out_dirs:
 		os.makedirs(d,exist_ok=True)
-	src_dir=sync_ssd(in_dir,bm_nm) if(use_ssd and bm_nm) else in_dir
+	src_dir=sync_ssd(in_dir,bm_nm,Img_lst) if(use_ssd and bm_nm) else in_dir
 	tag=bm_nm if bm_nm else os.path.basename(Out_dirs[0])
 	t0=time.time()
 	skp_cnt=0
@@ -182,12 +183,14 @@ def main():
 	mod.eval()
 	print(f"Cấu hình chạy ({len(Cfgs)}): {[c[0] for c in Cfgs]}")
 	if(opt.base_dir):
-		All_bm=['docunet_130','dir300','docreal']
+		All_bm=['docunet_paper_subset','docunet_130','dir300','docreal']
 		Tgt_bm=All_bm if(not opt.benchmarks or 'all' in opt.benchmarks) else opt.benchmarks
 		print(f"\n🚀 Bắt đầu nắn phẳng {len(Tgt_bm)} tập benchmark x {len(Cfgs)} cấu hình (Resume: {opt.resume})")
 		for bm in Tgt_bm:
 			in_d=os.path.join(opt.base_dir,'benchmarks',bm,'crop')
-			if(not os.path.exists(in_d)): in_d=os.path.join(opt.base_dir,'data_benchmark','crop','crop')
+			if(not os.path.exists(in_d) and bm in ('docunet_paper_subset','docunet_130')):
+				c_sub=os.path.join(opt.base_dir,'benchmarks','docunet_130','crop')
+				in_d=c_sub if os.path.exists(c_sub) else os.path.join(opt.base_dir,'data_benchmark','crop','crop')
 			Out_ds=[os.path.join(opt.base_dir,'predictions',c_nm,bm) for c_nm,_,_ in Cfgs]
 			proc_suite(mod,in_d,Out_ds,Cfgs,bm_nm=bm,resume=opt.resume,in_sz=opt.input_size,use_ssd=not opt.no_ssd_cache)
 	else:

@@ -1,3 +1,4 @@
+import os
 import cv2
 import numpy as np
 import torch
@@ -6,6 +7,13 @@ import torch.nn.functional as F
 Pre_ord=('aa','gs')
 Pst_ord=('bic','lit')
 All_stgs=Pre_ord+Pst_ord
+Pap_ids={'1','2','3','4','5','6','7','9','10','21','22','23','24','27','30','31','32','36','38','40','41','44','45','46','47','48','50','51','52','53'}
+
+def doc_id(fn):
+	b=os.path.basename(fn)
+	p=b.split('_')[0]
+	d=''.join(c for c in p if c.isdigit())
+	return d if d else ''.join(c for c in b if c.isdigit())
 
 def norm_stg(raw_lst):
 	Stg_set=set()
