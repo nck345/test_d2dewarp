@@ -100,6 +100,13 @@ def rslv_cfgs(opt):
 	nm=opt.model_tag if opt.model_tag else 'D2Dewarp'
 	return [(nm,(),())]
 
+def seed_sib(out_d,bm_nm):
+	if(bm_nm=='docunet_130'): sib='docunet_paper_subset'
+	elif(bm_nm=='docunet_paper_subset'): sib='docunet_130'
+	else: return ''
+	par=os.path.dirname(os.path.normpath(out_d))
+	return os.path.join(par,sib)
+
 def proc_suite(mod,in_dir,Out_dirs,Cfgs,bm_nm='',resume=False,in_sz=448,use_ssd=True):
 	Img_lst=sorted([f for f in os.listdir(in_dir) if f.lower().endswith(('.png','.jpg','.jpeg','.bmp'))])
 	if(bm_nm=='docunet_paper_subset'): Img_lst=[f for f in Img_lst if doc_id(f) in Pap_ids]
@@ -108,10 +115,12 @@ def proc_suite(mod,in_dir,Out_dirs,Cfgs,bm_nm='',resume=False,in_sz=448,use_ssd=
 		return
 	for d in Out_dirs:
 		os.makedirs(d,exist_ok=True)
+	Sib_dirs=[seed_sib(d,bm_nm) if resume else '' for d in Out_dirs]
 	src_dir=sync_ssd(in_dir,bm_nm,Img_lst) if(use_ssd and bm_nm) else in_dir
 	tag=bm_nm if bm_nm else os.path.basename(Out_dirs[0])
 	t0=time.time()
 	skp_cnt=0
+	sed_cnt=0
 	n_done=0
 	Max_q=4
 	Futs=[]
@@ -122,7 +131,16 @@ def proc_suite(mod,in_dir,Out_dirs,Cfgs,bm_nm='',resume=False,in_sz=448,use_ssd=
 			Need_idx=[]
 			for idx,out_d in enumerate(Out_dirs):
 				out_f=os.path.join(out_d,st_nm+'_geo.png')
-				if(not (resume and os.path.exists(out_f) and os.path.getsize(out_f)>1024)): Need_idx.append((idx,out_f))
+				if(resume and os.path.exists(out_f) and os.path.getsize(out_f)>1024): continue
+				if(Sib_dirs[idx]):
+					sib_f=os.path.join(Sib_dirs[idx],st_nm+'_geo.png')
+					if(os.path.exists(sib_f) and os.path.getsize(sib_f)>1024):
+						tmp_cp=f"{out_f}.{os.getpid()}.cp.png"
+						shutil.copy2(sib_f,tmp_cp)
+						os.replace(tmp_cp,out_f)
+						sed_cnt+=1
+						continue
+				Need_idx.append((idx,out_f))
 			if(not Need_idx):
 				skp_cnt+=1
 				continue
@@ -152,7 +170,7 @@ def proc_suite(mod,in_dir,Out_dirs,Cfgs,bm_nm='',resume=False,in_sz=448,use_ssd=
 			fut.result()
 	el=time.time()-t0
 	fps=len(Img_lst)/max(el,1e-5)
-	print(f"✅ Hoàn tất [{tag}] ({len(Cfgs)} cấu hình): {len(Img_lst)} ảnh (bỏ qua: {skp_cnt}, ghi mới: {n_done} ảnh-cấu hình) trong {el:.1f}s ({fps:.1f} img/s)\n")
+	print(f"✅ Hoàn tất [{tag}] ({len(Cfgs)} cấu hình): {len(Img_lst)} ảnh (bỏ qua: {skp_cnt}, kế thừa subset: {sed_cnt}, ghi mới: {n_done} ảnh-cấu hình) trong {el:.1f}s ({fps:.1f} img/s)\n")
 
 def process_folder(model,input_dir,output_dir,benchmark_name='',resume=False,input_size=448,stages=()):
 	Cfgs=[(cfg_nm(stages,(),'d2dewarp') if stages else 'D2Dewarp',)+norm_stg(stages)]
